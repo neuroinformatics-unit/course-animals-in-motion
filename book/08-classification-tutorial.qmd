@@ -915,14 +915,14 @@ The model produces substantially more bouts than are actually present. Since the
 
 The idea is to assign each frame's label by taking a majority vote over a small moving window, so isolated flips get "overruled" by their neighbours. We can do this with the same [`rolling_filter`](https://movement.neuroinformatics.dev/latest/api/movement.filtering.rolling_filter.html) we used for the pose tracks, using the **median** as the statistic: over a window of 0s and 1s, the median sets a frame as `mount` only if most frames in the window are also classified as `mount`—a direct majority vote.
 
-Note that with an even-sized window, the vote can tie. In that case the median is 0.5. We can resolve ties by rounding the output with `.round`, which follows NumPy's convention of rounding halves to the nearest even number (so 0.5 becomes 0, i.e.`non-mount`).
+Note that with an even-sized window, the vote can tie. In that case the median is 0.5. We can resolve ties by keeping only values strictly greater than 0.5 as `mount` (`> 0.5`), so a tie counts as `non-mount`.
 
-The filter operates on time-aware `movement` arrays, so we first wrap `y_new_pred` as a `DataArray` along the same time axis.
+The filter operates on time-aware `movement` arrays, so we first wrap `y_new_pred` as a `DataArray` along the same time axis. We also convert the boolean predictions to floats (0.0 and 1.0), since the median can't be computed on boolean data.
 
 ```{python}
-# Wrap the predictions as a DataArray on the time axis so movement can filter them
+# Wrap the predictions as a float DataArray on the time axis so movement can filter them
 y_new_pred = xr.DataArray(
-    y_new_pred, coords={"time": ds_new.time}, dims="time"
+    y_new_pred.astype(float), coords={"time": ds_new.time}, dims="time"
 )
 ```
 
@@ -935,7 +935,7 @@ Use a window of 30 frames (~1 s at 30 fps) and:
 
 1. Set `statistic="median"`, to get the majority vote described above.
 2. Set `min_periods=1`, so the edges of the array are kept instead of being padded with `NaN`s.
-3. Convert the result back to a boolean mask. *Hint: the filter treats the input boolean data as 0s and 1s and always returns **floats** (decimal numbers). Also, before casting to booleans with `.astype(bool)`, you will need to round the output to resolve ties (0.5).*
+3. Convert the result back to a boolean mask. *Hint: the filter returns **floats** (decimal numbers), so compare the output with 0.5 to get booleans.*
 
 How does the resulting number of bouts compare to the ground truth?
 :::
@@ -951,8 +951,7 @@ y_new_smoothed = (
         statistic="median",  # majority vote over the window
         min_periods=1,  # keep the edges instead of padding them with NaNs
     )
-    .round()  # resolve ties (0.5) and land exactly on 0.0 / 1.0
-    .astype(bool)  # back to a boolean mask
+    > 0.5  # back to a boolean mask; ties (0.5) count as non-mount
 )
 
 print(f"Smoothed mount bouts: {count_bouts(y_new_smoothed)}")
